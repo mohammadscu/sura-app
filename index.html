@@ -7,6 +7,8 @@
 <meta name="description" content="تطبيق سورا للسفر والسياحة — النظام الداخلي">
 <meta name="theme-color" content="#14213d">
 <meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-X6ciiLwRlPfZvdSrJUZPcaYRnLt7IBSdTABiPAUayIU='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src https://script.google.com https://*.googleusercontent.com; manifest-src 'self'; worker-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" id="ic-tab" href="icon-192.png?v=2" type="image/png">
 <link rel="apple-touch-icon" id="ic-apple" href="apple-touch-icon.png?v=2">
@@ -82,12 +84,13 @@
   }
   // this page's own version: «version.json» on the site says when a newer one is published (then the system shows «1»
   // on Settings and «تحديث الآن» reloads this page too). Change both together with every change of this page.
-  var SHELL_V = '23-11-2026.1';
+  var SHELL_V = '28-11-2026.1';
   var newer = '';                          // the newer version, once seen
   var frameH = 0;
   function info() {
     var sc = window.screen || {};
     return { standalone: standalone(), notify: ('Notification' in window) ? Notification.permission : 'unsupported', test: test, v: 3, sv: SHELL_V,
+      bio: bioOk ? 1 : 0, bioName: bioName,   // 28-11-2026: Face ID / fingerprint on this phone
       update: !!newer, insets: insets(), scr: { w: sc.width || 0, h: sc.height || 0 }, iw: window.innerWidth, ih: window.innerHeight, fh: frameH };
   }
   // the system fills the screen from under the status bar to the very bottom, whatever the device and its orientation
@@ -208,8 +211,81 @@
       reloadAll();                              // «تحديث الآن»: the newest published version
     } else if (d.t === 'logo') {
       setLogo(typeof d.d === 'string' ? d.d : '', typeof d.v === 'string' ? d.v : '');   // 23-11-2026: the app icon = the company logo
+    } else if (d.t === 'bio' && (d.op === 'create' || d.op === 'get') && d.pk && typeof d.pk === 'object') {
+      bio(d, e.source, e.origin);                // 28-11-2026: Face ID / fingerprint
     }
   });
+  // ---- 28-11-2026: Face ID / fingerprint («passkey») -------------------------------------------------------------
+  // The system's page sits inside Google's frames, where the phone's lock (WebAuthn) cannot be asked. It sends the request
+  // here (this page = the app's own address) and gets the phone's answer back. Nothing secret is kept here: the private key
+  // stays in the phone, opens only with the owner's face / finger, and the server checks the phone's signature.
+  var ua = navigator.userAgent || '';
+  var bioOk = false, bioName = /iPhone|iPad|iPod/i.test(ua) ? 'Face ID' : /Macintosh/i.test(ua) ? 'Touch ID' : 'البصمة';
+  var apple = /iPhone|iPad|iPod/i.test(ua) || (/Safari\//.test(ua) && !/Chrome|Chromium|CriOS|Edg|Android/i.test(ua));
+  try {
+    if (window.PublicKeyCredential && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) {
+      PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(function (v) { bioOk = !!v; tellInfo(); }, function () {});
+    }
+  } catch (e) { /* an old browser: the code only */ }
+  function b2u(buf) { var b = new Uint8Array(buf), s = ''; for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function u2b(s) {
+    s = String(s || '');
+    if (!/^[A-Za-z0-9_-]{1,2048}$/.test(s)) throw new Error('b64');
+    s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+    var bin = atob(s), b = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+    return b;
+  }
+  var bioReq = null;   // the one request waiting: { id, src, origin }
+  function bioReply(r, msg) { msg.so = 1; msg.t = 'bio'; msg.id = r.id; try { r.src.postMessage(msg, r.origin); } catch (e) { /* the system's page is gone */ } }
+  function bio(d, src, origin) {
+    if (bioReq) bioReply(bioReq, { ok: false, err: 'Superseded' });
+    var r = bioReq = { id: String(d.id || '').slice(0, 40), src: src, origin: origin };
+    var pk = d.pk || {}, host = location.hostname, tmo = Math.min(Number(pk.timeout) || 90000, 120000), opts;
+    try {
+      if (d.op === 'create') {
+        if (!pk.rp || pk.rp.id !== host || !pk.user) throw new Error('rp');
+        opts = { publicKey: {
+          challenge: u2b(pk.challenge), rp: { id: host, name: String(pk.rp.name || 'SURA OPS').slice(0, 60) },
+          user: { id: u2b(pk.user.id), name: String(pk.user.name || '').slice(0, 64), displayName: String(pk.user.displayName || '').slice(0, 64) },
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+          authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred', requireResidentKey: false },
+          excludeCredentials: (pk.exclude || []).slice(0, 20).map(function (x) { return { type: 'public-key', id: u2b(x) }; }),
+          attestation: 'none', timeout: tmo } };
+      } else if (d.op === 'get') {
+        if (pk.rpId !== host) throw new Error('rp');
+        opts = { publicKey: { challenge: u2b(pk.challenge), rpId: host, userVerification: 'required', timeout: tmo,
+          allowCredentials: (pk.allow || []).slice(0, 20).map(function (x) { return { type: 'public-key', id: u2b(x) }; }) } };
+      } else throw new Error('op');
+      if (!navigator.credentials || !window.PublicKeyCredential) throw new Error('none');
+    } catch (e) { bioReq = null; bioReply(r, { ok: false, err: 'NotSupportedError' }); return; }
+    var run = function () {
+      closeBar();
+      var p;
+      try { p = d.op === 'create' ? navigator.credentials.create(opts) : navigator.credentials.get(opts); }
+      catch (e) { p = Promise.reject(e); }
+      p.then(function (c) {
+        if (bioReq !== r) return;
+        bioReq = null;
+        var x = c.response, res = { id: b2u(c.rawId), cdj: b2u(x.clientDataJSON) };
+        if (d.op === 'create') res.ao = b2u(x.attestationObject);
+        else { res.ad = b2u(x.authenticatorData); res.sig = b2u(x.signature); }
+        bioReply(r, { ok: true, res: res });
+      }, function (e) {
+        if (bioReq !== r) return;
+        bioReq = null;
+        bioReply(r, { ok: false, err: (e && e.name) || 'Error' });
+      });
+    };
+    // Safari (every iPhone browser) asks for Face ID only right after a tap on this page itself: one button here.
+    // Elsewhere a tap in the system that is still «fresh» is enough.
+    var act = navigator.userActivation;
+    if (!apple && act && act.isActive) { run(); return; }
+    show(d.op === 'create' ? '🔐 تفعيل الدخول بـ ' + bioName + ' على هذا الجهاز' : '🔐 الدخول إلى نظام سورا بـ ' + bioName,
+      [[d.op === 'create' ? 'تفعيل ' + bioName : 'الدخول بـ ' + bioName, run, true],
+       ['إلغاء', function () { closeBar(); if (bioReq === r) { bioReq = null; bioReply(r, { ok: false, err: 'Cancelled' }); } }]]);
+  }
+
   // the system's page sits inside Google's own frame: accept messages from any frame inside ours
   function isInside(w) {
     try { for (var x = w, n = 0; x && n < 6; n++) { if (x === frame.contentWindow) return true; if (x === x.parent) break; x = x.parent; } } catch (e) {}
@@ -250,6 +326,7 @@
     bar.classList.add('on');
   }
   function offer() {
+    if (bioReq) return;                         // 28-11-2026: never over a Face ID / fingerprint request
     var ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
     if (!standalone() && ios && !wait('ios', 7)) {
       show('📲 لتثبيت «تطبيق سورا» على الآيفون: اضغط زر المشاركة ⬆️ في Safari ثم «إضافة إلى الشاشة الرئيسية». بعدها افتحه من الأيقونة.',
