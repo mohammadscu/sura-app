@@ -1,6 +1,6 @@
 // «تطبيق سورا» — keeps the small app page itself for a quick start, and opens the app from a notification.
 // The system's own pages and data are never stored here (they always come from Google).
-var C = 'sura-app-v4';
+var C = 'sura-app-v5';
 var FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png?v=2', './icon-512.png?v=2', './apple-touch-icon.png?v=2'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(C).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
@@ -13,6 +13,7 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('fetch', function (e) {
   var u = new URL(e.request.url);
   if (u.origin !== self.location.origin || e.request.method !== 'GET') return;
+  if (/\/sura-app\/c(\/|$)/.test(u.pathname)) return;   // 25-12-2026: the companies' page is never mixed with this app's copy
   if (/version\.json$/.test(u.pathname)) return;   // always asked from the site itself
   e.respondWith(fetch(e.request).then(function (r) {
     var copy = r.clone(), key = e.request.mode === 'navigate' ? './index.html' : e.request;   // one copy of the page, whatever the ?…

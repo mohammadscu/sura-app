@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>نظام الإدارة</title>
+<meta name="description" content="نظام إدارة المكتب">
+<meta name="theme-color" content="#14213d">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-3piYQXKPLg29uWH5P7k/oArt9iRkRts8O22aN4Bxok4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src https://script.google.com https://*.googleusercontent.com; manifest-src 'self' blob: data:; worker-src 'none'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<link rel="manifest" id="mf">
+<link rel="icon" id="ic-tab" href="icon-192.png?v=1" type="image/png">
+<link rel="apple-touch-icon" id="ic-apple" href="apple-touch-icon.png?v=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" id="ios-name" content="النظام">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  :root { --navy: #14213d; --gold: #b8913a; --paper: #fffdf8; }
+  html, body { margin: 0; height: 100%; background: var(--paper); font-family: Tahoma, "Segoe UI", Arial, sans-serif; }
+  /* the status-bar band is navy (like the system's top bar); the system reaches the very bottom of the screen and pads its
+     own bottom bar for the iPhone home bar (the shell tells it the size) — every iPhone, iPad and Android phone / tablet.
+     29-10-2026: an iPhone home-screen app (iOS 26) gives a page that is shorter than the screen a view that ends a status
+     bar's height above the bottom (WebKit bug 301108) — the navy strip under the bottom bar. A page at least as tall as the
+     screen gets the whole screen, so the page is made that tall (only as a home-screen app; never taller than needed).
+     Anything left under the system is white, never navy. */
+  @media (display-mode: standalone) { html { min-height: min(100lvh, calc(100% + env(safe-area-inset-top))); } }
+  html.ios-app { min-height: min(100lvh, calc(100% + env(safe-area-inset-top))); }
+  #sb { position: fixed; left: 0; right: 0; top: 0; height: env(safe-area-inset-top); background: var(--navy); }
+  #app { position: fixed; left: 0; top: env(safe-area-inset-top); width: 100%; height: calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    border: 0; background: var(--paper); display: block; }
+  #probe { position: fixed; left: 0; top: 0; visibility: hidden; pointer-events: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #splash { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; background: var(--navy); color: #fff; transition: opacity .25s; }
+  #splash.gone { opacity: 0; pointer-events: none; }
+  #splash .box { text-align: center; }
+  #splash img { width: 96px; height: 96px; border-radius: 22px; background: #fff; display: block; margin: 0 auto 14px; }
+  #splash p { margin: 0; font-size: 15px; color: #e6dcc3; }
+  #splash .dot { display: inline-block; width: 7px; height: 7px; margin: 14px 3px 0; border-radius: 50%; background: var(--gold); animation: b 1s infinite ease-in-out; }
+  #splash .dot:nth-child(2) { animation-delay: .15s; } #splash .dot:nth-child(3) { animation-delay: .3s; }
+  @keyframes b { 0%, 80%, 100% { transform: scale(.5); opacity: .5; } 40% { transform: scale(1); opacity: 1; } }
+  #bar { position: fixed; z-index: 6; left: 10px; right: 10px; top: calc(env(safe-area-inset-top) + 64px); display: none;
+    background: #fff; color: var(--navy); border: 1px solid #e3d6b4; border-top: 4px solid var(--gold); border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(20,33,61,.25); padding: 12px 14px; font-size: 14px; line-height: 1.6; max-width: 520px; margin: 0 auto; }
+  #bar.on { display: block; }
+  #bar .acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  #bar button { font: inherit; font-weight: 700; border-radius: 9px; padding: 8px 14px; cursor: pointer; border: 1px solid #d8cdb2; background: #fff; color: var(--navy); }
+  #bar button.go { background: var(--navy); color: #fff; border-color: var(--navy); }
+</style>
+</head>
+<body>
+<div id="splash" aria-live="polite"><div class="box"><img src="icon-192.png?v=1" alt=""><p>جارٍ فتح النظام…</p><span class="dot"></span><span class="dot"></span><span class="dot"></span></div></div>
+<div id="sb"></div>
+<div id="probe"></div>
+<iframe id="app" title="النظام" credentialless allow="clipboard-read *; clipboard-write *; fullscreen *; web-share *"></iframe>
+<div id="bar" role="dialog" aria-live="polite"><div id="bar-text"></div><div class="acts" id="bar-acts"></div></div>
+<script>
+(function () {
+  'use strict';
+  // 25-12-2026: the link of a company's own system: …/sura-app/c/?s=<the id of its Google web app>. It opens the system as a
+  // visitor (the frame is «credentialless»: none of the Google accounts of this browser go with it), so Google never asks for
+  // an account; the person signs in only with the system's own code. Like «تطبيق سورا» it keeps the sign-in and the settings on
+  // this device, every company apart (KEY). There is no Face ID here: this page opens more than one system on one address.
+  var q = new URLSearchParams(location.search), LAST = 'co:last', ID_RE = /^AKfycb[A-Za-z0-9_-]{30,110}$/;
+  var sid = q.get('s') || '';
+  try { if (!sid) sid = window.localStorage.getItem(LAST) || ''; } catch (e) { /* no storage */ }
+  if (!ID_RE.test(sid)) sid = '';
+  try { if (sid) window.localStorage.setItem(LAST, sid); } catch (e) { /* no storage */ }
+  var KEY = 'co:' + sid + ':', NAME = 'shell:name:' + sid;
+  var frame = document.getElementById('app'), splash = document.getElementById('splash');
+  if (window.navigator.standalone) document.documentElement.classList.add('ios-app');   // iPhone / iPad home-screen app
+  var appWin = null, appOrigin = '';
+  function okOrigin(o) { return /^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(o); }
+  function store() { try { return window.localStorage; } catch (e) { return null; } }
+  function all() {
+    var s = store(), out = {};
+    if (!s) return out;
+    for (var i = 0; i < s.length; i++) { var k = s.key(i); if (k && k.indexOf(KEY) === 0) out[k.slice(KEY.length)] = s.getItem(k); }
+    return out;
+  }
+  function standalone() { return !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone); }
+  function insets() {
+    var cs = window.getComputedStyle(document.getElementById('probe'));
+    return { top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0, bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0 };
+  }
+  // this page's own version: «version.json» on the site says when a newer one is published (then the system shows «1»
+  // on Settings and «تحديث الآن» reloads this page too). Change both together with every change of this page.
+  var SHELL_V = '25-12-2026.1';
+  var newer = '';                          // the newer version, once seen
+  var frameH = 0;
+  function info() {
+    var sc = window.screen || {};
+    return { standalone: standalone(), notify: 'unsupported', test: false, v: 3, sv: SHELL_V,
+      bio: 0,
+      update: !!newer, insets: insets(), scr: { w: sc.width || 0, h: sc.height || 0 }, iw: window.innerWidth, ih: window.innerHeight, fh: frameH };
+  }
+  // the system fills the screen from under the status bar to the very bottom, whatever the device and its orientation
+  var lastSize = '', fullBottom = false;   // fullBottom: the system pads its own bottom bar (it said so in «hello»)
+  function layout() {
+    var ins = insets(), h = Math.max(240, Math.round(window.innerHeight - ins.top - (fullBottom ? 0 : ins.bottom)));
+    frame.style.top = ins.top + 'px';
+    frame.style.height = h + 'px';
+    frameH = h;
+    var size = [ins.top, ins.right, ins.bottom, ins.left, h, window.innerWidth, window.innerHeight].join(',');
+    if (size !== lastSize) { lastSize = size; tellInfo(); }
+  }
+  window.addEventListener('resize', layout);
+  window.addEventListener('orientationchange', function () { setTimeout(layout, 250); setTimeout(layout, 800); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { setTimeout(layout, 300); checkNewer(false); } });
+  // a newer version of this page on the site? (asked when the app opens, comes back to the front, and every 30 minutes)
+  var lastAsk = 0;
+  function checkNewer(force) {
+    if (!force && Date.now() - lastAsk < 10 * 60000) return;
+    lastAsk = Date.now();
+    if (!window.fetch) return;
+    fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      var v = j && typeof j.v === 'string' ? j.v : '';
+      if (v && v !== SHELL_V && v !== newer) { newer = v; tellInfo(); }
+    }, function () { /* offline: ask again later */ });
+  }
+  setInterval(function () { checkNewer(true); }, 30 * 60000);
+  // «تحديث الآن»: the newest system and the newest version of this page (the address changes a little so no old copy is used)
+  function reloadAll() {
+    var done = false;
+    var go = function () {
+      if (done) return; done = true;
+      var p = new URLSearchParams(location.search);
+      if (sid) p.set('s', sid);
+      p.set('v', newer || SHELL_V);
+      p.set('r', String(Date.now() % 100000));
+      location.replace(location.pathname + '?' + p.toString());
+    };
+    go();
+  }
+  // ---- 23-11-2026: the app icon follows the company logo (Settings → «شعار الشركة» in the system) ------------------
+  // The system sends its logo whenever it has it or it changes; this page draws it on a white square and uses it for the
+  // browser tab, the iPhone «Add to Home Screen» icon, the opening screen and notifications. The icon files on the site carry
+  // the logo of BAKED (no drawing needed for it). An icon already on an iPhone home screen never changes by itself (Apple):
+  // after a new logo it is removed and added again once.
+  var ICON_KEY = 'shell:icon:' + sid;
+  function drawIcon(img, size, frac) {
+    var c = document.createElement('canvas'); c.width = c.height = size;
+    var x = c.getContext('2d');
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, size, size);
+    var b = img._box || { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
+    var box = size * frac, r = Math.min(box / b.w, box / b.h), w = b.w * r, h = b.h * r;
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(img, b.x, b.y, b.w, b.h, (size - w) / 2, (size - h) / 2, w, h);
+    return c.toDataURL('image/png');
+  }
+  /** The part of the picture that is not empty (transparent or white edges are left out). */
+  function contentBox(img) {
+    var W = img.naturalWidth, H = img.naturalHeight, c = document.createElement('canvas'); c.width = W; c.height = H;
+    var x = c.getContext('2d'); x.drawImage(img, 0, 0);
+    var d = x.getImageData(0, 0, W, H).data, x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (var y = 0; y < H; y++) for (var i = 0; i < W; i++) {
+      var k = (y * W + i) * 4;
+      if (d[k + 3] < 12 || (d[k] > 245 && d[k + 1] > 245 && d[k + 2] > 245)) continue;
+      if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    return x1 < 0 ? { x: 0, y: 0, w: W, h: H } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  }
+  function setHref(id, href) { var el = document.getElementById(id); if (el && el.getAttribute('href') !== href) el.setAttribute('href', href); }
+  function applyIcons(ic) {
+    var tab = ic ? ic.i192 : 'icon-192.png?v=1';
+    setHref('ic-tab', tab);
+    setHref('ic-apple', ic ? ic.a180 : 'apple-touch-icon.png?v=1');
+    var sp = document.querySelector('#splash img'); if (sp && sp.getAttribute('src') !== tab) sp.setAttribute('src', tab);
+    manifest();
+  }
+  function savedIcons() { var s = store(); try { return s ? JSON.parse(s.getItem(ICON_KEY) || 'null') : null; } catch (e) { return null; } }
+  function setLogo(data, v) {
+    var s = store(), cur = savedIcons();
+    if (!data) { if (cur && s) try { s.removeItem(ICON_KEY); } catch (e) {} applyIcons(null); return; }   // no logo / the one on the site
+    if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/]+=*$/.test(data) || data.length > 400000) return;
+    var sig = v || (data.length + ':' + data.slice(-48));
+    if (cur && cur.sig === sig) { applyIcons(cur); return; }
+    var img = new Image();
+    img.onload = function () {
+      try {
+        img._box = contentBox(img);
+        var ic = { sig: sig, i192: drawIcon(img, 192, 0.86), a180: drawIcon(img, 180, 0.86) };
+        if (s) try { s.setItem(ICON_KEY, JSON.stringify(ic)); } catch (e) { /* full: used for this visit only */ }
+        applyIcons(ic);
+      } catch (e) { /* an old browser: the icons on the site stay */ }
+    };
+    img.src = data;
+  }
+  // the name and the icon of this company when the page is put on a home screen / installed
+  var mfUrl = '';
+  function coName() { var s = store(), n = ''; try { n = s ? s.getItem(NAME) || '' : ''; } catch (e) { n = ''; } return n; }
+  function setName(n) {
+    n = String(n || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 60);
+    if (!n || n === coName()) return;
+    var s = store(); if (s) try { s.setItem(NAME, n); } catch (e) { /* full */ }
+    manifest();
+  }
+  function manifest() {
+    var n = coName() || 'نظام الإدارة', base = location.origin + location.pathname, ic = savedIcons();
+    document.title = n;
+    document.getElementById('ios-name').setAttribute('content', n.slice(0, 24));
+    try {
+      var m = { name: n, short_name: n.slice(0, 24), lang: 'ar', dir: 'rtl', id: base + '?s=' + sid, start_url: base + '?s=' + sid, scope: base, display: 'standalone',
+        background_color: '#14213d', theme_color: '#14213d', icons: [{ src: ic ? ic.i192 : base + 'icon-192.png?v=1', sizes: '192x192', type: 'image/png' }, { src: base + 'icon-512.png?v=1', sizes: '512x512', type: 'image/png' }] };
+      var u = URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/manifest+json' }));
+      document.getElementById('mf').setAttribute('href', u);
+      if (mfUrl) URL.revokeObjectURL(mfUrl);
+      mfUrl = u;
+    } catch (e) { /* an old browser: a plain shortcut */ }
+  }
+  manifest();
+  (function () { var c = savedIcons(); if (c && c.i192 && c.a180) applyIcons(c); })();   // before anything else: a home-screen icon added now gets it
+
+  function hideSplash() { splash.classList.add('gone'); setTimeout(function () { splash.style.display = 'none'; }, 300); }
+  if (sid) setTimeout(hideSplash, 15000);
+
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || d.so !== 1 || !okOrigin(e.origin) || e.source !== frame.contentWindow && !isInside(e.source)) return;
+    if (d.t === 'hello') {
+      appWin = e.source; appOrigin = e.origin;
+      if (d.caps && d.caps.indexOf && d.caps.indexOf('insets') >= 0 && !fullBottom) { fullBottom = true; layout(); }
+      e.source.postMessage({ so: 1, t: 'all', items: all(), info: info() }, e.origin);
+      hideSplash();
+      setTimeout(offer, 4000);
+      setTimeout(function () { checkNewer(true); }, 3000);
+    } else if (d.t === 'set' && typeof d.k === 'string' && /^(so|sura)\.[A-Za-z0-9_.-]{1,60}$/.test(d.k)) {
+      var s = store();
+      if (s) try { if (d.v === '' || d.v == null) s.removeItem(KEY + d.k); else s.setItem(KEY + d.k, String(d.v)); } catch (err) { /* full */ }
+    } else if (d.t === 'reload') {
+      reloadAll();                              // «تحديث الآن»: the newest published version
+    } else if (d.t === 'logo') {
+      setLogo(typeof d.d === 'string' ? d.d : '', typeof d.v === 'string' ? d.v : '');   // 23-11-2026: the app icon = the company logo
+    } else if (d.t === 'name') {
+      setName(d.n);
+    }
+  });
+  // the system's page sits inside Google's own frame: accept messages from any frame inside ours
+  function isInside(w) {
+    try { for (var x = w, n = 0; x && n < 6; n++) { if (x === frame.contentWindow) return true; if (x === x.parent) break; x = x.parent; } } catch (e) {}
+    return false;
+  }
+
+  function tellInfo() { try { if (appWin) appWin.postMessage({ so: 1, t: 'info', info: info() }, appOrigin); } catch (e) { /* ignore */ } }
+
+  // ---- one small offer at a time: install the app -------------------------------------
+  var bar = document.getElementById('bar'), barText = document.getElementById('bar-text'), barActs = document.getElementById('bar-acts');
+  var deferred = null;
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); deferred = e; });
+  function later(k) { var s = store(); if (s) try { s.setItem('shell:later:' + k, String(Date.now())); } catch (e) {} }
+  function wait(k, days) { var s = store(); var t = s ? Number(s.getItem('shell:later:' + k) || 0) : 0; return t && Date.now() - t < days * 86400000; }
+  function closeBar() { bar.classList.remove('on'); }
+  function show(text, actions) {
+    barText.textContent = text;
+    while (barActs.firstChild) barActs.removeChild(barActs.firstChild);
+    actions.forEach(function (a) {
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = a[0]; if (a[2]) b.className = 'go';
+      b.addEventListener('click', a[1]); barActs.appendChild(b);
+    });
+    bar.classList.add('on');
+  }
+  function offer() {
+    var ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (!standalone() && ios && !wait('ios', 7)) {
+      show('📲 حتى يصير النظام أيقونة على الآيفون: اضغط زر المشاركة ⬆️ في Safari ثم «إضافة إلى الشاشة الرئيسية». بعدها افتحه من الأيقونة.',
+        [['فهمت', function () { later('ios'); closeBar(); }, true]]);
+      return;
+    }
+    if (!standalone() && deferred && !wait('install', 7)) {
+      show('📲 ثبّت النظام على هذا الجهاز حتى يفتح من أيقونة مثل أي تطبيق.',
+        [['تثبيت', function () { closeBar(); deferred.prompt(); deferred = null; }, true], ['لاحقاً', function () { later('install'); closeBar(); }]]);
+      return;
+    }
+  }
+
+  layout();
+  if (sid) { frame.credentialless = true; frame.src = 'https://script.google.com/macros/s/' + sid + '/exec'; }
+  else { document.querySelector('#splash p').textContent = 'الرابط ناقص — اطلب الرابط الكامل من صاحب النظام.'; }
+})();
+</script>
+</body>
+</html>
