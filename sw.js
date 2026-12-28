@@ -13,7 +13,7 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('fetch', function (e) {
   var u = new URL(e.request.url);
   if (u.origin !== self.location.origin || e.request.method !== 'GET') return;
-  if (/\/sura-app\/c(\/|$)/.test(u.pathname)) return;   // 25-12-2026: the companies' page is never mixed with this app's copy
+  if (/\/sura-app\/(c|factory)(\/|$)/.test(u.pathname)) return;   // 25-12-2026: the companies' page (and the factory's text pages) are never mixed with this app's copy
   if (/version\.json$/.test(u.pathname)) return;   // always asked from the site itself
   e.respondWith(fetch(e.request).then(function (r) {
     var copy = r.clone(), key = e.request.mode === 'navigate' ? './index.html' : e.request;   // one copy of the page, whatever the ?…

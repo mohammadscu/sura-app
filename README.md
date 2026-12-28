@@ -6,3 +6,4 @@ A small page that opens the **SURA OPS** system (Sura Travel & Tourism) full scr
 - It holds **no data and no passwords**: everything stays in the SURA OPS system, which still asks for the personal sign-in code.
 - Open: https://mohammadscu.github.io/sura-app/
 - `c/`: the same small page for a company's own system. The company is in the link; nothing about companies is kept here.
+- `factory/`: home, privacy and terms pages of the agency's internal tool that prepares the companies' copies (Google asks for these links). Plain text, no scripts.
